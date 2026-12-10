@@ -109,8 +109,9 @@ cfg['acq_wholesphere']      = 1                 # If data is acquired on the who
 cfg['topup_cfg_name']       = 'mycnf_fmri.cnf'  # Name of the file with parameter details for topup (should be in the common folder)
 
 #### DWI MODEL CONFIG ####
-cfg['model_list_GM']        =  ['Nexi','Sandi']         # List of model names to use for fitting the GM signal, options: Nexi, Sandi, Smex, Sandix
-cfg['model_list_WM']        =  []               # List of model names to use for fitting the WM signal
+cfg['model_list_GM']          =  ['Nexi','Sandi']  # List of model names to use for fitting the GM signal, options: Nexi, Nexi_uGUIDE, Nexi_xgboost, Nexi_xgboost_powered_nls, Sandi, Sandi_MP, Sandi_amico, Smex, Sandix, Sandix_SJ
+cfg['model_list_WM']          =  []                # List of model names to use for fitting the WM signal, options: SMI
+cfg['signal_representations'] = []                 # List of signal representations to use for fitting the signal, options: DTI_DKI, microFA
 cfg['LTEDelta_for_microFA'] =  38               # Diffusion time (in ms) from the LTE (linear tensor encoding) acquisition that needs to be used together with STE (spherical tensor encoding) data to compute microFA
 cfg['redo_modelling']       =  0                # If you want to redo the modelling set to 1, otherwise will redo just the models that didnt do before (because it crashed or something)
 cfg['redo_reg_outputs']     =  0 

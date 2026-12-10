@@ -66,11 +66,15 @@ Depending on the level of analysis, run the steps in the following order:
       *Nexi_uGUIDE* (from uGUIDE toolbox)
       *Sandi* (from SwissKnife toolbox),
       *Sandi_MP* (from Marco Palombo's Matlab implementation),
+      *Sandi_amico* (from AMICO's implementation),
       *Sandix* (from SwissKnife toolbox),
       *Sandix_SJ* (from Sune N. Jespersen's Matlab implementation),
       *Smex* (from SwissKnife toolbox),
-      *SMI* (from TMI/Designer toolbox),
-      (*DTI* and *DKI* are done by default with TMI/Designer toolbox).
+      *SMI* (from TMI/Designer toolbox)
+
+      Supported signal representations:
+      *DTI_DKI* TMI/Designer toolbox,
+      *microFA* if STE data is present
       Does not require Step3_registrations to be done.
 
 - **Step5_get_estimates**: Extracts model estimates within regions of interest. Requires atlas registration from Step3_registrations.

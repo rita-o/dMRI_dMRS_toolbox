@@ -1562,6 +1562,25 @@ def calc_avg_bval(bvals_nom, bvals_eff):
 
     return means
 
+
+def ensure_b0_column(bvals, values, b0_values, force_b0=False):
+    bvals = np.asarray(bvals).ravel()
+    values = np.asarray(values)
+    zero_indices = np.flatnonzero(np.isclose(bvals, 0))
+
+    if zero_indices.size:
+        keep = np.ones(len(bvals), dtype=bool)
+        keep[zero_indices[1:]] = False
+        bvals = bvals[keep]
+        values = values[:, keep].copy()
+        if force_b0:
+            values[:, np.flatnonzero(np.isclose(bvals, 0))[0]] = b0_values
+    else:
+        bvals = np.insert(bvals, 0, 0.0)
+        values = np.column_stack((b0_values, values))
+
+    return bvals, values
+
 ##### STUDY OPERATIONS #####
 
 

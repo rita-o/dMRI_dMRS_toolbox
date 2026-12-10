@@ -28,6 +28,8 @@ from dmri_dmrs_toolbox.misc.custom_functions_models import get_param_names_model
 plt.close('all')
 
 
+
+
 def Step5_get_estimates(cfg):
     data_path = cfg['data_path']
     scan_list = pd.read_excel(os.path.join(data_path, cfg['scan_list_name'] ))
@@ -234,7 +236,7 @@ def Step5_get_estimates(cfg):
                     outfile = os.path.join(os.path.dirname(os.path.dirname(output_path)), f"output_ROIs_{cfg['atlas']}_GM_{model}.png")
                     plt.savefig(outfile, bbox_inches='tight', dpi=300)
 
-                    ######## PLOT SNR ########
+                    ######## PLOT Signal vs b ########
 
                     if  'Nexi' in model:
                         print(f'Plotting powder average signal within ROIs...')
@@ -262,11 +264,14 @@ def Step5_get_estimates(cfg):
                         if len(temp_ROI) != 1:
                             axs = axs.flatten()
                         fig.subplots_adjust(wspace=0.05, hspace=0.18, top=0.92, bottom=0.15, left=0.1, right=0.95)
+                        output_folder = os.path.dirname(os.path.dirname(output_path))
 
                         if len(temp_ROI) == 1:
                                 axs = [axs]  # ensure axs is always iterable
                         k=0
-                          
+                        S_S0_rows = {delta: [] for delta in Delta_list}
+                        S_S0_rows_all = {delta: [] for delta in Delta_list}
+
                         for ROI in temp_ROI:
      
                             if ROI == 'voxel_mrs':
@@ -286,23 +291,52 @@ def Step5_get_estimates(cfg):
                                 
                             data = S_S0_masked.reshape(S_S0_masked.shape[0]*S_S0_masked.shape[1]*S_S0_masked.shape[2], S_S0_masked.shape[3])
                             data = data[~(np.isnan(data).any(axis=1) | (data == 0).any(axis=1))]
-                            data_split = np.split(data, len(Delta_list), axis=1)
+                            data_all_by_delta = np.split(data, len(Delta_list), axis=1)
                             
                             nf_masked = nf * mask_indexes
                             nf_masked = nf_masked.reshape(nf_masked.shape[0]*nf_masked.shape[1]*nf_masked.shape[2], 1)
                             nf_masked = nf_masked[~(np.isnan(nf_masked).any(axis=1) | (nf_masked == 0).any(axis=1))]
     
-                            # Plot data
-                            for i in range(len(Delta_list)):
-                                axs[k].plot(
-                                    np.transpose(bvals_split[i]),
-                                    np.nanmean(data_split[i], axis=0),
-                                    marker='o',
-                                    linestyle='--',
-                                    color=color_list_snr[i],
-                                    label=f'$\\Delta$= {Delta_list[i]}',
-                                    markersize=3
+                                
+                            for i, delta in enumerate(Delta_list):
+                                shell_bvals = np.asarray(bvals_split[i]).ravel()
+                                order = np.argsort(shell_bvals)
+                                shell_bvals = shell_bvals[order]
+                                roi_data = data_all_by_delta[i][:, order]
+                                shell_bvals, roi_data = ensure_b0_column(
+                                    shell_bvals,
+                                    roi_data,
+                                    np.ones(len(roi_data)),
+                                    force_b0=True,
                                 )
+                                
+                                mean_signal = (
+                                    roi_data.mean(axis=0)
+                                    if len(roi_data)
+                                    else np.full(len(shell_bvals), np.nan)
+                                )
+                            
+                                axs[k].plot(
+                                    shell_bvals,
+                                    mean_signal,
+                                    marker="o",
+                                    linestyle="--",
+                                    color=color_list_snr[i],
+                                    label=fr"$\Delta$= {delta}",
+                                    markersize=3,
+                                )
+                            
+                                signal_row = {"ROI Name": ROI}
+                                signal_row_all = {"ROI Name": ROI}
+                                
+                                for j, bval in enumerate(shell_bvals):
+                                    column = f"b={bval:g}"
+                                    signal_row[column] = mean_signal[j]
+                                    signal_row_all[column] = roi_data[:, j].copy()
+                                
+                                S_S0_rows[delta].append(signal_row)
+                                S_S0_rows_all[delta].append(signal_row_all)
+                                
                             axs[k].plot(np.transpose(bvals_split[0]), np.repeat(np.nanmean(nf_masked), np.transpose(bvals_split[0]).shape[0]),color='black',label='nf')
 
                             # Settings
@@ -335,6 +369,15 @@ def Step5_get_estimates(cfg):
                         plt.savefig(os.path.join(os.path.dirname(os.path.dirname(output_path)), 'SignalDecay_summary.png'))
                         plt.close(fig)
                         
+                        for delta, rows in S_S0_rows.items():
+                            file_stem = os.path.join(
+                                   output_folder,
+                                   f"output_ROIs_{cfg['atlas']}_S_S0_norm_{delta}",
+                               )                                                        
+                            pd.DataFrame(rows).to_excel(f"{file_stem}.xlsx", index=False)
+                            df_data_all = pd.DataFrame(S_S0_rows_all[delta])
+                            np.save(f"{file_stem}.npy", df_data_all.to_numpy(dtype=object))
+                           
                     ######## PLOT Signal vs b^-1/2 ########
 
                     if model == 'Nexi':
@@ -346,7 +389,7 @@ def Step5_get_estimates(cfg):
                         bvals = read_numeric_txt(os.path.join(bids_strc_analysis_temp.get_path(),'powderaverage.bval'))
                         S_S0  = nib.load(os.path.join(bids_strc_analysis_temp.get_path(),'powderaverage_dwi.nii.gz')).get_fdata()
                         WB_mask = nib.load(os.path.join(bids_strc_analysis_temp.get_path(),'updated_mask.nii.gz')).get_fdata()
-
+                    
                         # organize
                         bvals_split = np.split(bvals[0], len(Delta_list))
 
@@ -356,12 +399,13 @@ def Step5_get_estimates(cfg):
                         n_params = len(temp_ROI)
                         n_rows = 1 if n_params <= 4 else 2
                         n_cols = math.ceil(n_params / n_rows)
-                        
+
                         fig, axs = plt.subplots(n_rows, n_cols, figsize=(8, 4))
                         if len(temp_ROI) != 1:
                            axs = axs.flatten()
                         fig.subplots_adjust(wspace=0.05, hspace=0.48, top=0.90, bottom=0.19, left=0.1, right=0.95)
 
+            
                         if len(temp_ROI) == 1:
                                 axs = [axs]  # ensure axs is always iterable
                         k=0
@@ -381,11 +425,13 @@ def Step5_get_estimates(cfg):
                                 mask_indexes = create_ROI_mask(atlas, atlas_labels, TPMs, ROI, cfg['tpm_thr'], bids_strc_reg.get_path())
     
                             S_S0_masked = copy.deepcopy(S_S0)
+
                             for v in range(S_S0_masked.shape[-1]):
                                 S_S0_masked[:, :, :, v] = np.multiply(S_S0_masked[:, :, :, v], mask_indexes)
-        
+
                             data = S_S0_masked.reshape(S_S0_masked.shape[0]*S_S0_masked.shape[1]*S_S0_masked.shape[2], S_S0_masked.shape[3])
                             data = data[~(np.isnan(data).any(axis=1) | (data == 0).any(axis=1))]
+            
                             data_split = np.split(data, len(Delta_list), axis=1)
                             
                             # Plot data
@@ -439,6 +485,152 @@ def Step5_get_estimates(cfg):
                         plt.savefig(os.path.join(os.path.dirname(os.path.dirname(output_path)), 'SignalDecay_summary2.png'))
                         plt.close(fig)
                        
+                    ######## PLOT SNR ########
+
+                    if model == 'Nexi':
+                        print(f'Plotting powder average signal within ROIs against 1/sqrt(b)...')
+                        
+                        # Load data
+                        bids_strc_analysis_temp = create_bids_structure(subj=subj, sess=sess, datatype='dwi', root=data_path, 
+                                     folderlevel='derivatives', workingdir=cfg['analysis_foldername'], description='Nexi')
+                        bvals = read_numeric_txt(os.path.join(bids_strc_analysis_temp.get_path(),'powderaverage.bval'))
+                        S_S0  = nib.load(os.path.join(bids_strc_analysis_temp.get_path(),'powderaverage_dwi.nii.gz')).get_fdata()
+                        WB_mask = nib.load(os.path.join(bids_strc_analysis_temp.get_path(),'updated_mask.nii.gz')).get_fdata()
+                        sigma_path = get_file_in_folder(bids_strc_analysis,'normalized_sigma.nii.gz')
+                        normalized_sigma = nib.load(sigma_path).get_fdata()
+                        calc_snr(get_file_in_folder(bids_strc_analysis,'powderaverage_dwi.nii.gz'), 
+                                 sigma_path,
+                                 bids_strc_analysis.get_path('SNR.nii.gz'), cfg)
+                        SNR  = nib.load(get_file_in_folder(bids_strc_analysis,'*Nexi_SNR.nii.gz')).get_fdata()
+                        
+                        output_folder = os.path.dirname(os.path.dirname(output_path))
+                        
+                        shell_counts = [len(shell_bvals) for shell_bvals in bvals_split]
+                        if len(shell_counts) != len(Delta_list) or sum(shell_counts) != SNR.shape[-1]:
+                            raise ValueError("SNR volumes do not match bvals_split and Delta_list.")
+                        
+                        split_indices = np.cumsum(shell_counts)[:-1]
+                        
+                        fig_snr, axs_snr = plt.subplots(n_rows, n_cols, figsize=(8, 4), squeeze=False)
+                        axs_snr = axs_snr.flatten()
+                        fig_snr.subplots_adjust(wspace=0.05, hspace=0.4, top=0.90, bottom=0.19, left=0.1, right=0.95)
+                        
+                        snr_rows = {delta: [] for delta in Delta_list}
+                        snr_rows_all = {delta: [] for delta in Delta_list}
+                        
+                        for k, ROI in enumerate(temp_ROI):
+                            ax = axs_snr[k]
+                        
+                            if ROI == 'voxel_mrs':
+                                mask_indexes = nib.load(bids_strc_reg.get_path('mask_voxel_mrs.nii.gz')).get_fdata()
+                            elif ROI == 'voxel_mrs_GM':
+                                mask_indexes = nib.load(bids_strc_reg.get_path('mask_voxel_mrs_GM.nii.gz')).get_fdata()
+                            elif os.path.exists(bids_manual.get_path(f'mask_{ROI}.nii.gz')):
+                                 mask_indexes = nib.load(bids_manual.get_path(f'mask_{ROI}.nii.gz')).get_fdata() > 0
+                            elif ROI =='WB_mask':
+                                mask_indexes = WB_mask>0
+                            else:
+                                mask_indexes = create_ROI_mask(atlas, atlas_labels, TPMs, ROI, cfg['tpm_thr'], bids_strc_reg.get_path())
+                        
+                            # Keep ROI voxels with finite, nonzero SNR at every shell
+                            data_SNR = SNR[np.asarray(mask_indexes) > 0]
+                            valid = np.isfinite(data_SNR).all(axis=1) & (data_SNR != 0).all(axis=1)
+                            snr_by_delta = np.split(data_SNR[valid], split_indices, axis=1)
+                            snr_all_by_delta = np.split(data_SNR, split_indices, axis=1)
+                            sigma_roi = normalized_sigma[np.asarray(mask_indexes) > 0]
+                            b0_snr = np.full(sigma_roi.shape, np.nan, dtype=float)
+                            np.divide(
+                                1.0,
+                                sigma_roi,
+                                out=b0_snr,
+                                where=np.isfinite(sigma_roi) & (sigma_roi != 0),
+                            )
+                        
+                            for i, delta in enumerate(Delta_list):
+                                shell_bvals = np.asarray(bvals_split[i])
+                                order = np.argsort(shell_bvals)
+                                shell_bvals = shell_bvals[order]
+                                shell_snr = snr_by_delta[i][:, order]
+                                shell_snr_all = snr_all_by_delta[i][:, order]
+
+                                if not np.isclose(shell_bvals, 0).any():
+                                    valid_b0 = np.isfinite(b0_snr[valid]) & (b0_snr[valid] != 0)
+                                    shell_snr = shell_snr[valid_b0]
+                                    b0_snr_valid = b0_snr[valid][valid_b0]
+                                else:
+                                    b0_snr_valid = np.empty(0)
+
+                                shell_bvals, shell_snr = ensure_b0_column(
+                                    shell_bvals, shell_snr, b0_snr_valid
+                                )
+                                _, shell_snr_all = ensure_b0_column(
+                                    np.asarray(bvals_split[i])[order],
+                                    shell_snr_all,
+                                    b0_snr,
+                                )
+                        
+                                mean_snr = (
+                                    shell_snr.mean(axis=0)
+                                    if len(shell_snr)
+                                    else np.full(len(shell_bvals), np.nan)
+                                )
+                        
+                                ax.plot(
+                                    shell_bvals, mean_snr,
+                                    marker="o", markersize=3, linestyle="--",
+                                    color=color_list_snr[i], label=rf"$\Delta$ = {delta} ms",
+                                )                   
+                               
+                                snr_row = {"ROI Name": ROI}
+                                snr_row_all = {"ROI Name": ROI}
+                                
+                                for j, bval in enumerate(shell_bvals):
+                                    column = f"b={bval:g}"
+                                    snr_row[column] = mean_snr[j]
+                                    snr_row_all[column] = shell_snr_all[:, j].copy()
+                                
+                                snr_rows[delta].append(snr_row)
+                                snr_rows_all[delta].append(snr_row_all)
+                                # Settings
+                                #axs[k].set_yscale('log')
+                            row = k // n_cols
+                            col = k % n_cols
+                            axs_snr[k].set_ylim([0.0, 80])
+                            axs_snr[k].set_xticks(np.unique(shell_bvals))
+                            axs_snr[k].set_xticklabels(np.unique(shell_bvals),rotation=90)
+                            axs_snr[k].tick_params(axis='both', which='major', labelsize=8,length=4)
+                            #axs[k].set_yticks([0.02, 0.1, 1])
+                            if col == 0:
+                               axs_snr[k].set_ylabel(r'Mean SNR', fontdict={'size': 9,  'style': 'italic'})
+                               if row==0:
+                                   axs_snr[k].legend(fontsize=8)
+                            else:
+                                axs_snr[k].set_yticklabels([])
+                            if row == n_rows -1:
+                               axs_snr[k].set_xlabel(r'$b$ $[ms/µm^2]$', fontdict={'size': 9,  'style': 'italic'})
+                               #axs[k].set_xticklabels(np.round(bvals_split[i]).astype(int))
+                            else:
+                               axs_snr[k].set_xticklabels([])
+                            axs_snr[k].grid(True)
+                            axs_snr[k].set_title(ROI, fontsize=10)
+                            
+                        for ax in axs_snr[len(temp_ROI):]:
+                            ax.set_visible(False)
+                        
+                        fig_snr.savefig(os.path.join(output_folder, "SNR_across_bvals.png"))
+                        plt.close(fig_snr)
+                        
+                        for delta, rows in snr_rows.items():
+                            outfile = os.path.join(
+                                output_folder, f"output_ROIs_{cfg['atlas']}_SNR_{delta}.xlsx"
+                            )
+                            pd.DataFrame(rows).to_excel(outfile, index=False)
+                        
+                            outfile2 = outfile.replace(".xlsx", ".npy")
+                            df_data_all = pd.DataFrame(snr_rows_all[delta])
+                            np.save(outfile2, df_data_all.to_numpy(dtype=object))
+                           
+                            
             ######## PLOT Signal for pwd ########
 
             print(f'Plotting powder average signal within ROIs...')
@@ -486,7 +678,7 @@ def Step5_get_estimates(cfg):
             # Load data
             bvals = read_numeric_txt(get_file_in_folder(bids_strc_analysis,'*bvalsNom_avg.txt'))
             S_S0  = nib.load(get_file_in_folder(bids_strc_analysis,'*pwd_avg.nii.gz')).get_fdata()
-
+          
             # organize
             ROI_list = cfg['ROIs_GM'].copy() + cfg['ROIs_WM'].copy() + cfg['ROIs_manual'].copy()  #+ ['WB_mask']
 
@@ -504,6 +696,7 @@ def Step5_get_estimates(cfg):
                     axs = [axs]  # ensure axs is always iterable
             k=0
                 
+
             for ROI in ROI_list:
  
                 if ROI == 'voxel_mrs':
