@@ -218,15 +218,15 @@ sphere_stick_spec = ModelSpec(
     label_short="Sphere + ROS"
 )
 
-sphere_stick_sandi_spec = ModelSpec(
+ = ModelSpec(
     name="sphere_stick_sandi",
     param_names=["amp","f_s","r","D_stick"],
     param_units=["a.u.","","µm","µm²/ms"],
     param_names_latex=["S_0",r"f_\mathrm{S}",r"r",r"D_\mathrm{stick}"],
     param_units_latex=["a.u.","",r"\micro\metre",r"\micro\metre\squared\per\milli\second"],
-    initial_guess=[1.0, 0.2, 10.0, 0.5],
+    initial_guess=[1.0, 0.2, 3.0, 0.5],
     bounds=[(0.01, 1.5), (0.0001, 1.0), (0.01, 20.0), (0.01, 1.5)],
-    signal_fn=sphere_stick_signal,
+    signal_fn=sphere_stick_sandi_signal,
     options=dict(per_diffusion=False),
     label="shpere + randomly oriented sticks with fixed soma diffusivity (SANDI style)",
     label_short="sphere + ROS (SANDI style)"
@@ -363,6 +363,29 @@ def fit_model_over_metabolites(dataset,
                 return 0.5 * np.sum(residuals**2)
 
             res = minimize(objective, initial_guess, method='L-BFGS-B', bounds=spec.bounds)
+            
+            ########### Another option for optimizer ###########
+            # from scipy.optimize import least_squares  # add to your imports
+
+            # # Fit [f_s, r, Di]. The normalized signal is independent of amp.
+            # def residuals(fit_params):
+            #     params = np.r_[1.0, fit_params]  # [amp, f_s, r, Di]
+            #     raw = spec.signal_fn(params, b_cut, diffusion_times, ctx)
+            #     predicted = normalize_by_b(raw, b_cut, diffusion_times, normalization_index)
+            #     return predicted - signal
+            
+            # lower, upper = np.asarray(spec.bounds, dtype=float)[1:].T
+            
+            # res = least_squares(
+            #     residuals,
+            #     x0=np.asarray(initial_guess, dtype=float)[1:],
+            #     bounds=(lower, upper),
+            #     method="trf",
+            # )
+            
+            # # Keep the four-parameter order expected by your existing results code.
+            # res.x = np.r_[1.0, res.x]
+
             print("Warning: Disabled boundary check.")
             #res.success = fit_success_boundary_check(res, spec.bounds, initial_guess)
             results[metab] = res if res.success else None
