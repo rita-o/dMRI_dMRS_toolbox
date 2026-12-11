@@ -218,7 +218,7 @@ sphere_stick_spec = ModelSpec(
     label_short="Sphere + ROS"
 )
 
- = ModelSpec(
+sphere_stick_sandi_spec = ModelSpec(
     name="sphere_stick_sandi",
     param_names=["amp","f_s","r","D_stick"],
     param_units=["a.u.","","µm","µm²/ms"],
